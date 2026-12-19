@@ -356,6 +356,16 @@ def verify():
     draws = np.stack([sign_symmetric_reject(q, Z, post, rng)[0] for _ in range(20000)])
     assert abs(draws.mean(0) - q).max() < 0.018
     print("Empirical marginal error", abs(draws.mean(0) - q).max())
+
+    proposal_rng = np.random.default_rng(202701)
+    counts = np.array([sign_symmetric_reject(q, Z, post, proposal_rng)[1] for _ in range(20000)])
+    mcse = counts.std(ddof=1) / np.sqrt(counts.size)
+    print(
+        f"Mean proposals (seed 202701, {counts.size} draws): {counts.mean():.4f} "
+        f"(MCSE {mcse:.4f}), exact {tries:.4f}"
+    )
+    assert abs(counts.mean() - tries) < 5 * mcse
+
     for sc in SCENARIOS:
         example = [d.one(d.CFG["first_rep"], sc, name) for name in METHODS]
         assert len({r[3] for r in example}) == 1

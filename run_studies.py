@@ -535,6 +535,9 @@ def app_summary(df, prefix):
             row = dict(scenario=sc, method=name, R=R, tau=g.tau.iloc[0], max_abs_err=abs(e).max())
             for key, v in dict(values, tries=g.tries).items():
                 row[key], row[key + "_mcse"] = v.mean(), v.sem()
+            # modse is mean(SE). RMS SE estimates sqrt(E[SE^2]), which equals
+            # SD(tau_hat) when SE^2 is unbiased for Var(tau_hat).
+            row["rms_se"] = np.sqrt(np.mean(g.se**2))
             for key in ("aipw", "standardized"):
                 mse = "mse_" + key
                 row["r" + mse] = np.sqrt(row[mse])
@@ -737,6 +740,9 @@ def summarize(df):
             row["max_abs_err_boot_mcse"] = np.sqrt(weights @ (ordered - weights @ ordered) ** 2)
             for key, v in values.items():
                 row[key], row[key + "_mcse"] = v.mean(), v.sem()
+            # modse is mean(SE). RMS SE estimates sqrt(E[SE^2]), which equals
+            # SD(tau_hat) when SE^2 is unbiased for Var(tau_hat).
+            row["rms_se"] = np.sqrt(np.mean(g.se**2))
             for key in ("mse_aipw", "mse_standardized"):
                 row["r" + key] = np.sqrt(row[key])
                 row["r" + key + "_mcse"] = row[key + "_mcse"] / (2 * row["r" + key])

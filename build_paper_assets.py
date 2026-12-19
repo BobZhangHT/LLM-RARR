@@ -173,7 +173,7 @@ def numbers(target, a, p, cfg, diag):
                 macros[prefix + "NiaCI"] = interval(p.loc[sc, ref, "nia"], 1, space=r"\;")
     alternatives = a.index.get_level_values("scenario") != "H0"
     macros.update(
-        MaxStdBias=f"{diag.std_bias.abs().max():.3f}",
+        MaxStdBias=f"{diag.std_bias.abs().max():.4f}",
         MaxCovMCSE=f"{100 * diag.cov_mcse.max():.2f}",
         MaxPowMCSE=f"{100 * a.loc[alternatives, 'rejection_mcse'].max():.2f}",
         MaxRegretMCSE=f"{a.regret_mcse.max():.4f}",
@@ -1073,7 +1073,7 @@ def figure(summary, paired, meta, raw):
     b.text(
         0.5,
         0.055,
-        "LLM-RARR regret ≈ continuous CD4 (no LLM)",
+        "LLM-RARR regret ≈ continuous CD4 (allocation)",
         transform=b.transAxes,
         color=blue,
         ha="center",
