@@ -33,7 +33,7 @@ STYLES = MappingProxyType(
         "LLM-RARR": ("#0072B2", "o"),
     }
 )
-CONTRASTS = (("CR", "#4D5C6B", "^", 0.21), ("RARR", "#C85200", "D", -0.21))
+CONTRASTS = (('CR', '#4D5C6B', '^', .21), ('RARR', '#C85200', 's', -.21))
 PRINT = {
     "font.family": "DejaVu Sans",
     "font.size": 9.5,
@@ -272,7 +272,9 @@ def scatter_panel(ax, a, informative):
                 ha="left" if dx > 0 else "right",
                 va="center",
                 color="#243442",
-                bbox=dict(facecolor="white", edgecolor="none", pad=0.6),
+                bbox=(dict(facecolor='white', edgecolor='none', pad=0.5, alpha=0.85)
+                              if informative and m == 'LLM-RARR' else
+                              dict(facecolor='white', edgecolor='none', pad=.6)),
             )
     if not informative:
         ra, lm = (a.loc["weak", m] for m in ("RARR", "LLM-RARR"))
@@ -424,8 +426,8 @@ def discrepancy_panel(ax):
     )
     ax.axhline(1, ls="--", color="#56616B", lw=1)
     ax.text(11, 1.035, "Unscreened independent draws (1.0)", fontsize=8, ha="center", color="#56616B")
-    ax.plot(batches.batch, batches.mean_ratio, "-o", color="#0072B2", ms=4.2, lw=1.5)
-    ax.fill_between(batches.batch, batches.mean_ratio, 1, color="#0072B2", alpha=0.10)
+    ax.plot(batches.batch, batches.mean_ratio, "-D", color="#009E73", ms=4.2, lw=1.5)
+    ax.fill_between(batches.batch, batches.mean_ratio, 1, color="#009E73", alpha=0.10)
     ax.text(
         11,
         0.79,
@@ -707,8 +709,8 @@ def diagnostic_figure(gen):
             v.difference,
             y,
             xerr=[[v.difference - v.lo], [v.hi - v.difference]],
-            fmt="o",
-            color=blue,
+            fmt="D",
+            color="#009E73",
             capsize=3,
             ms=5,
         )
@@ -732,8 +734,8 @@ def diagnostic_figure(gen):
             full = pairs.loc[("D1", sc, "no_llm")]
             vs_cr = pairs.loc[("D2", sc, "CR")]
         for row, dy, mark, color, label in [
-            (full, 0.20, "o", blue, "Full vs severity or cont. CD4"),
-            (vs_cr, -0.20, "D", slate, "Live gpt-6.3-astra vs CR"),
+            (full, 0.20, "D", "#009E73", "Full vs severity or cont. CD4"),
+            (vs_cr, -0.20, "v", "#7A5195", "Live gpt-6.3-astra vs CR"),
         ]:
             x, lo, hi = row.difference, row.lo, row.hi
             b.errorbar(
@@ -998,9 +1000,7 @@ def latex(summary, paired, meta, rr):
 
 
 def figure(summary, paired, meta, raw):
-    """Plot vignette calibration, ACTG performance and sensitivity to forecast source."""
-    legacy = PRIMARY
-    old = pd.read_csv(legacy / "summary.csv").set_index(["scenario", "method"])
+    """Plot vignette calibration, ACTG performance and live coaching comparisons."""
     slate, red, blue = "#4D5C6B", "#C85200", "#0072B2"
     styles = [(slate, "^"), (red, "s"), (blue, "o")]
     plt.rcParams.update(
@@ -1014,7 +1014,7 @@ def figure(summary, paired, meta, raw):
             "axes.linewidth": 0.65,
         }
     )
-    fig, axes = plt.subplots(2, 2, figsize=(7.3, 5.6))
+    fig, axes = plt.subplots(2, 2, figsize=(8.4, 6.6))
     fig.subplots_adjust(left=0.092, right=0.974, top=0.928, bottom=0.195, wspace=0.39, hspace=0.64)
     a, b, c, d = axes.flat
     for ax, title in zip(
@@ -1022,7 +1022,7 @@ def figure(summary, paired, meta, raw):
         [
             "A   ACTG 175 forecast calibration",
             "B   ACTG 175 efficiency and welfare",
-            "C   Coaching with LLM-RARR (3,000 trials)",
+            "C   Live gpt-6.3-astra coaching (3,000 trials)",
             "D   ACTG 175 paired differences",
         ],
     ):
@@ -1031,7 +1031,7 @@ def figure(summary, paired, meta, raw):
     mu = np.array(meta["mu_actg"])
     limits = [min(mu.min(), raw.min()) - 0.2, max(mu.max(), raw.max()) + 0.2]
     a.plot(limits, limits, "--", color="0.55", lw=0.9)
-    for i, (color, marker) in enumerate([styles[0], styles[2]]):
+    for i, (color, marker) in enumerate([('#7A5195','v'),('#009E73','D')]):
         a.scatter(
             raw[:, i],
             mu[:, i],
@@ -1050,83 +1050,64 @@ def figure(summary, paired, meta, raw):
     )
     a.text(0.63, 0.89, "Ideal (y = x)", transform=a.transAxes, ha="center", color=slate)
     a.legend(loc="upper left", frameon=False, fontsize=7, handletextpad=0.1, borderpad=0)
-    for m, (color, marker) in zip(METHODS, styles):
+    cr, ra, lm = (summary.loc[ACTG, m] for m in METHODS)
+    for m, (color, marker), dx in zip(METHODS, styles, (-7, 7, 7)):
         v = summary.loc[ACTG, m]
-        b.plot(v.regret, v.rmse_standardized, marker, color=color, ms=7, mec="white", mew=0.6)
-    b.margins(0.14, 0.32)
-    b.set(xlabel="Mean conditional regret (100 cells/mm³, ↓)", ylabel="Std. RMSE (100 cells/mm³, ↓)")
-    b.annotate(
-        "Better",
-        (0.07, 0.17),
-        (0.23, 0.36),
-        xycoords="axes fraction",
-        arrowprops=dict(arrowstyle="->", color=slate),
-        color=slate,
-    )
-    v = summary.loc[ACTG, "RARR"]
+        xy = (v.regret, v.rmse_standardized)
+        b.plot(*xy, marker, color=color, ms=7, mec='white', mew=.6)
+        b.annotate(m, xy, (dx, 0), textcoords='offset points', color=color,
+                   va='center', ha='right' if dx < 0 else 'left', weight='bold')
+    b.set(xlim=(.17,.355), ylim=(.159,.180),
+          xlabel='Mean conditional regret (100 cells/mm³, ↓)', ylabel='Std. RMSE (100 cells/mm³, ↓)')
+    b.annotate('Better', (.06,.29), (.18,.49), xycoords='axes fraction',
+               arrowprops=dict(arrowstyle='->', color=slate), color=slate)
     folder = DIAG
-    share = pd.read_csv(folder / "tails.csv").set_index("scenario").loc[ACTG, "top1_share"]
-    b.text(
-        0.99,
-        0.96,
-        f"RARR AIPW RMSE {v.rmse_aipw:.3f}\n({share:.0%} of squared error from 1 trial)",
-        transform=b.transAxes,
-        ha="right",
-        va="top",
-        color="#933B00",
-    )
-    b.text(
-        0.5,
-        0.055,
-        "LLM-RARR regret ≈ continuous CD4 (allocation)",
-        transform=b.transAxes,
-        color=blue,
-        ha="center",
-    )
-    neutral = (
-        pd.read_csv(folder / "summary.csv")
-        .query("part == 'D2'")
-        .set_index(["scenario", "method"], verify_integrity=True)
-    )
-    sources = [
-        (old, "o", blue, "white", "Exploratory"),
-        (neutral, "D", slate, slate, "Neutral 1-patient"),
-        (summary, "o", blue, blue, "Guided gpt-6.3-astra"),
-    ]
-    for i, (metric, sc) in enumerate(
-        (key, sc) for key in ("regret", "rmse_standardized") for sc in ("aligned", "shifted")
-    ):
-        for j, (frame, marker, edge, face, label) in enumerate(sources):
-            val = frame.loc[(sc, "LLM-RARR"), metric]
-            c.plot(
-                i + (j - 1) * 0.26,
-                val,
-                marker,
-                mec=edge,
-                mfc=face,
-                ms=5,
-                label=label if i == 0 else None,
-            )
-    c.set_xticks(range(4), ["Aligned", "Reversed"] * 2)
-    c.set(xlim=(-0.55, 3.55), ylim=(0.34, 1.13), ylabel="PHQ-9 points (↓ lower is better)")
-    c.axvline(1.5, ymin=0.66, color="0.8", lw=0.7)
-    c.axvline(1.5, ymax=0.15, color="0.8", lw=0.7)
-    for x, label in [(0.25, "Regret"), (0.75, "Std. RMSE")]:
-        c.text(x, -0.22, label, transform=c.transAxes, ha="center")
-    c.legend(frameon=False, fontsize=7.3, loc="upper right", handletextpad=0.2)
-    for j, (frame, _, _, _, label) in enumerate(sources):
-        row = frame.loc["aligned", "LLM-RARR"]
-        c.text(0.025, 0.47 - 0.125 * j, label.split()[0], transform=c.transAxes, fontsize=7.2)
-        c.text(
-            0.28,
-            0.47 - 0.125 * j,
-            f"{row.regret:.3f} / {row.rmse_standardized:.3f}",
-            transform=c.transAxes,
-            fontsize=7.2,
-        )
-    c.text(0.025, 0.60, "Aligned   regret / RMSE", transform=c.transAxes, fontsize=7.2, weight="bold")
+    share = pd.read_csv(folder/'tails.csv').set_index('scenario').loc[ACTG,'top1_share']
+    b.text(.98,.97,f'RARR AIPW RMSE {ra.rmse_aipw:.3f} ({ra.rmse_aipw/cr.rmse_aipw:.1f}×), Power {ra.rejection:.1%}\n'
+           f'({share:.0%} of squared error from 1 trial)', transform=b.transAxes,
+           ha='right', va='top', color=red, fontsize=7.4)
+    b.text(.5,.055,f'LLM-RARR vs CR: −{1-lm.regret/cr.regret:.1%} regret (≈ cont. CD4), −{cr.nia-lm.nia:.1f} NIA\n'
+           f'AIPW RMSE {lm.rmse_aipw:.3f} (same as CR), Power {lm.rejection:.1%}',
+           transform=b.transAxes, color=blue, ha='center', fontsize=7.1)
+
+    neutral = pd.read_csv(folder/'summary.csv').query("part == 'D2'").set_index(
+        ['scenario','method'], verify_integrity=True)
+    scenarios = ('aligned','shifted')
+    for i, sc in enumerate(scenarios * 2):
+        metric = 'regret' if i < 2 else 'rmse_aipw'
+        reference = 'CR' if i < 2 else 'RARR'
+        for m, (color, marker), offset in zip(METHODS, styles, (-.22, 0, .22)):
+            xy = (i + offset, neutral.loc[(sc, m), metric])
+            c.plot(*xy, marker, color=color, ms=6, mec='white', mew=.6)
+            if m in (reference, 'LLM-RARR'):
+                above = m == reference
+                c.annotate(f'{xy[1]:.2f}', xy, (0, 5 if above else -5),
+                           textcoords='offset points', ha='center', color=color,
+                           va='bottom' if above else 'top')
+    c.set_xticks(range(4), ['Aligned','Reversed']*2)
+    c.set(xlim=(-.55,3.55), ylim=(.32,1.52), ylabel='PHQ-9 points (↓ lower is better)')
+    c.axvline(1.5, color='0.83', lw=.7)
+    for x, label in [(.5,'Regret (↓)'), (2.5,'AIPW RMSE (↓)')]:
+        c.text(x,-.19,label,transform=c.get_xaxis_transform(),ha='center')
+
+    c.text(.5, -.31, 'Markers show neutral 1-patient forecasts',
+           transform=c.transAxes, ha='center', color='#44505A', fontsize=7)
+
+    def reduction(metric, ref):
+        values = [1 - neutral.loc[(sc,'LLM-RARR'),metric] / neutral.loc[(sc,ref),metric]
+                  for sc in scenarios]
+        return f'−{min(values):.0%} to −{max(values):.0%}'
+
+    guided = summary.xs('LLM-RARR', level='method').loc[list(scenarios)]
+    c.text(.5,.79,f"LLM-RARR vs CR:\n{reduction('regret','CR')} regret",
+           color=blue, ha='center', va='top', weight='bold')
+    c.text(.5,.57,f'Guided Astra: {guided.regret.iloc[0]:.2f} / {guided.regret.iloc[1]:.2f},\n'
+           f'RMSE {guided.rmse_aipw.iloc[0]:.2f} / {guided.rmse_aipw.iloc[1]:.2f}',
+           color=blue, ha='center', va='top', fontsize=7)
+    c.text(2.5,1.46,f"{reduction('rmse_aipw','RARR')}\nAIPW RMSE vs RARR",
+           color=blue, ha='center', va='top', weight='bold')
     d.set_axis_off()
-    refs = [("CR", slate, "^"), ("RARR", red, "D")]
+    refs = [('CR', slate, '^'), ('RARR', red, 's')]
     for bottom, key, label, ticks in [
         (0.61, "mse_standardized", "Std. MSE", [-0.004, -0.002, 0, 0.002]),
         (0.12, "regret", "Regret", [-0.08, -0.04, 0, 0.04, 0.08]),
@@ -1148,7 +1129,10 @@ def figure(summary, paired, meta, raw):
         sub.set(ylim=(-0.65, 1.65), yticks=[0.5], yticklabels=[label])
         sub.set_xticks(ticks)
         sub.tick_params(length=2, pad=2, labelsize=7)
-        sub.margins(x=0.09)
+        if key == 'regret':
+            sub.set_xlim(-.088, .088)
+        else:
+            sub.margins(x=.09)
     sub.set_xlabel("← Negative values favor LLM-RARR", labelpad=3)
     d.legend(
         handles=[
