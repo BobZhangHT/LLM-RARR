@@ -322,6 +322,7 @@ def verify():
     H = W1 @ V[1] @ W1.T + W0 @ V[0] @ W0.T
     r = 2 * np.minimum(q, 1 - q)
     mass = risk = tries = 0.0
+    act_ind = act_rr = offset_e = 0.0
     means = np.zeros(len(q))
     # Weight each mask by its exact probability and average over accepted signs.
     for bits in product([False, True], repeat=len(q)):
@@ -329,9 +330,14 @@ def verify():
         prob = np.prod(np.where(m, r, 1 - r))
         S = np.array(list(product([-1, 1], repeat=int(m.sum()))))
         M = H[np.ix_(m, m)].copy()
+        scores = ((S @ M) * S).sum(1)
+        act_ind += prob * np.trace(M)
+        offset = np.where(m, 0.5, q > 0.5) - q
+        offset_e += prob * (offset @ H @ offset)
         np.fill_diagonal(M, 0.0)
         accept = ((S @ M) * S).sum(1) <= 0
         assert accept.mean() > 0.03 and np.array_equal(accept, accept[::-1])
+        act_rr += prob * scores[accept].mean()
         w0 = np.tile((q > 0.5).astype(float), (accept.sum(), 1))
         w0[:, m] = (1 + S[accept]) / 2
         means += prob * w0.mean(0)
@@ -341,7 +347,20 @@ def verify():
     ind = H.diagonal() @ (q * (1 - q))
     assert np.max(abs(means - q)) < 1e-12 and risk <= ind and abs(mass - 1) < 1e-12
     # Appendix risk identity includes irreducible noise and the entire offset.
-    noise = np.sum(1 / (q * (1 - q)))
+    noise = float(np.sum(1.0 / (q * (1.0 - q))))
+    c = post[2] / (post[3] - 2)
+    full_risk_ind = c * (ind + noise)
+    full_risk_rr = c * (risk + noise)
+    np.testing.assert_allclose(
+        [act_ind, act_rr, offset_e, 0.25 * act_ind + offset_e, 0.25 * act_rr + offset_e],
+        [H.diagonal() @ r, 4 * (risk - offset_e), H.diagonal() @ (r * (1 - r)) / 4, ind, risk],
+        rtol=0, atol=1e-12,
+    )
+    assert abs((full_risk_ind - full_risk_rr) - 0.25 * c * (act_ind - act_rr)) < 1e-11
+    print(
+        f"act_ind = {act_ind:.4f}, act_rr = {act_rr:.4f}, offset_e = {offset_e:.4f}, "
+        f"noise = {noise:.4f}, full_risk_ind = {full_risk_ind:.4f}, full_risk_rr = {full_risk_rr:.4f}"
+    )
     before, after = post.Q / (post.nu - 2) * (noise + np.array([ind, risk]))
     print(f"Max marginal error {max(abs(means - q)):.2e}, quadratic form {ind:.4f} -> {risk:.4f}")
     print(

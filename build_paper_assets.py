@@ -717,7 +717,7 @@ def diagnostic_figure(gen):
     live = pd.read_csv(APP / "actg175_paired.csv")
     actg_cr = live.query(
         "scenario == 'actg175' and reference == 'CR' and metric == 'regret'"
-    ).difference.item()
+    ).set_index("scenario", verify_integrity=True).loc["actg175"]
     b.set(
         xlim=(-0.36, 0.14),
         yticks=range(4),
@@ -726,20 +726,24 @@ def diagnostic_figure(gen):
     )
     for y, sc in enumerate(["actg175", "weak", "shifted", "aligned"]):
         if sc == "actg175":
-            full = pairs.loc[("D3", sc, "actg_cont_cd4"), "difference"]
+            full = pairs.loc[("D3", sc, "actg_cont_cd4")]
             vs_cr = actg_cr
         else:
-            full = pairs.loc[("D1", sc, "no_llm"), "difference"]
-            vs_cr = pairs.loc[("D2", sc, "CR"), "difference"]
-        for x, dy, mark, color, label in [
+            full = pairs.loc[("D1", sc, "no_llm")]
+            vs_cr = pairs.loc[("D2", sc, "CR")]
+        for row, dy, mark, color, label in [
             (full, 0.20, "o", blue, "Full vs severity or cont. CD4"),
             (vs_cr, -0.20, "D", slate, "Live gpt-6.3-astra vs CR"),
         ]:
-            b.plot(x, y + dy, mark, color=color, ms=5, label=label if y == 0 else None)
+            x, lo, hi = row.difference, row.lo, row.hi
+            b.errorbar(
+                x, y + dy, xerr=[[max(0.0, x - lo)], [max(0.0, hi - x)]],
+                fmt=mark, color=color, ms=5, capsize=2, lw=1.1, label=label if y == 0 else None,
+            )
             left = -0.13 < x < -0.0005
             b.annotate(
                 f"{x:+.3f}" if abs(x) >= 0.0005 else "0.000",
-                (x, y + dy),
+                (lo if left else hi, y + dy),
                 (-7 if left else 7, 0),
                 ha="right" if left else "left",
                 textcoords="offset points",
@@ -802,7 +806,7 @@ def diagnostic_figure(gen):
         yticklabels=[
             "Het. null",
             "Time trend",
-            "Mod. r = 0.50",
+            r"Mod. $r_\Delta = 0.50$",
             "K=20, n=10 (Null)",
             "K=10, n=20 (Null)",
             "K=5, n=40 (Null)",
@@ -959,6 +963,7 @@ def latex(summary, paired, meta, rr):
         macro(f"AppPanel{panel}MaxCovMCSE", f"{100 * frame.coverage_mcse.max():.2f}")
         macro(f"AppPanel{panel}MaxRejMCSE", f"{100 * frame.rejection_mcse.max():.2f}")
         macro(f"AppPanel{panel}MaxRegretMCSE", f"{frame.regret_mcse.max():.4f}")
+        macro(f"AppPanel{panel}MaxNiaMCSE", f"{frame.nia_mcse.max():.2f}")
     for (sc, ref, key), v in paired.iterrows():
         base = names[sc] + "Vs" + ref + camel(key)
         macro(base + "CI", r"\ensuremath{%.7f\;[%.7f,\,%.7f]}" % (v.difference, v.lo, v.hi))

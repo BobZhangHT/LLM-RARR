@@ -151,11 +151,11 @@ All studies run **100% offline** using the locked pre-enrollment inputs in `inpu
 # 1. Primary 4-regime ADEMP benchmark (Tables 1–2, Figures 2–3)
 python run_studies.py --primary --reps 3000 --workers 4
 
-# 2. Mechanism ablations, RARR tail forensics, neutral 1-patient live-LLM & stress checks (Tables 3–4, Figure 4)
-python run_studies.py --diagnostics --reps 3000 --workers 4
-
-# 3. Clinical-guidance live-LLM sensitivity, 400-trial balance replay & ACTG 175 plasmode (Table 5, Figure 5)
+# 2. Clinical-guidance live-LLM sensitivity, 400-trial balance replay & ACTG 175 plasmode (Table 5, Figure 5)
 python run_studies.py --application --reps 3000 --workers 4
+
+# 3. Mechanism ablations, RARR tail forensics, neutral 1-patient live-LLM & stress checks (Tables 3–4, Figure 4)
+python run_studies.py --diagnostics --reps 3000 --workers 4
 
 # 4. Generate all LaTeX tables, numeric macros & all 4 publication figures locally
 python build_paper_assets.py
