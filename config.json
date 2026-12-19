@@ -1,0 +1,11 @@
+{
+  "sample_size": 200,
+  "batch_size": 10,
+  "replications": 3000,
+  "first_rep": 81000,
+  "seed": 543291,
+  "workers": 4,
+  "scenarios": ["aligned", "weak", "shifted", "H0"],
+  "rarr_budget": 48,
+  "rarr_power": 0.5
+}

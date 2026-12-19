@@ -1,0 +1,143 @@
+{
+  "model": "gpt-6.3-astra",
+  "provider": "OpenAI via Codex CLI (isolated empty read-only directory, zero workspace access)",
+  "reasoning_effort": "low",
+  "timestamp_utc": "2026-12-19T08:27:00Z",
+  "zero_leakage_guarantee": "Only pretreatment text/baseline variables were supplied; no arm assignments, outcomes, or DGP parameters were accessible.",
+  "digital_coaching_32": {
+    "output_csv": "inputs/live_llm_scores.csv",
+    "prompt_sha256": "41c5dc09502484877ccdba14cf94b235c392bce4b9ce322c17efd79ba2c7f4bf"
+  },
+  "actg175_48": {
+    "source_dataset": "UCI ML Repository ID 890 (AIDS Clinical Trials Group Study 175; Hammer et al. 1996, NEJM)",
+    "arms_compared": {
+      "0": "Zidovudine (ZDV) monotherapy (n=532)",
+      "1": "Zidovudine + Didanosine (ZDV+ddI) combination (n=522)"
+    },
+    "endpoint": "cd420 (Week-20 CD4 cell count, cells/mm3; higher is better)",
+    "output_csv": "inputs/actg175_llm_scores.csv",
+    "prompt_sha256": "a4288626d35ffd287c2f22f0a2d184e60d02743caff29ef945e0428faf83d504"
+  },
+  "digital_coaching_32_neutral_single_patient": {
+    "output_csv": "inputs/live_llm_scores_neutral.csv",
+    "repeatability_json": "inputs/live_llm_neutral_repeatability.json",
+    "call_mode": "32 independent single-patient calls (1 participant per call, zero cross-patient context, zero DGP modifier/range hints)",
+    "template_sha256": "c44ad70959b114f566f3c6be5efb73e413e8f67c4bbc764cff2c9c58d33add34",
+    "per_profile_prompt_sha256": {
+      "0": "6c5fb2b267b7e18b0096b86f415dd80f34e0d8fe98bd0aa51958b937da646ce3",
+      "1": "b3df1b1ab20f7798a27f9377e243b1258b22d04b4107788176ba1f09c2e843a1",
+      "2": "29d494762fde892130b240fbe8dc411f1088c28c90da78bea90ca3a610db9f8f",
+      "3": "febfdee51ebe89cf819d2465cfb397fc89d37e485b02f1c9f5207f9e7b48a116",
+      "4": "7caf202e55999b13f9ffe51ec60f361d07eadeec2a2af9a85709dff1bff70726",
+      "5": "19be063011c0b6597b792cd8719f016692394d7b9ae540cec64a92bd1df240ee",
+      "6": "f91d7464f5ea85bd9d080fafa87329fd26180a0d39add1d58a0ecffcd153a6e7",
+      "7": "40ff809c073c5ab4408c2e2dfebaf6384f642c7b86844a985d562afc0f192f6c",
+      "8": "67a5a166ff2b3d694351fed6a3b8305ad67f34054d3f49f21204d769574e6839",
+      "9": "4306b130867f145596afd4ac1f213f422d592b1468e34893ada6ee38041d1ff3",
+      "10": "d434ef38e95d3a8086d23d7e421bd9d419253ae916988c74c99a705400626706",
+      "11": "315a448e7400ccddbb79868414913bf2158602108dd4a6225b468495ab8c9949",
+      "12": "7ec3c8dc509b90091c21540440238f64bf67149218b37619f055927f55d04cc4",
+      "13": "e5144bf80edeee55f7fc925eb061de44928a41ccc336cc296bf80aaa796e4e16",
+      "14": "0adf08c79ff57be5dbec0e601cb2e713033550cff25d4203c53a1e09251f8dc4",
+      "15": "0300e50731f48a30a2ac1632c88069af8b89d5dfc8d5426a76fc42ebe2b567ca",
+      "16": "896a6a7c875bb10e08343c940b76fc1f60dedf279f5c0129527e07907684355b",
+      "17": "7d0f4e40f25ddf06f39ecbd01a040f6ca1363b18c12ccecd6c1b195d968046db",
+      "18": "713cd0266c9eceba4f4b01a3fa3292d71f8ec083230540b74b1822de9be0c147",
+      "19": "8112f248694dce63fe89c6bfe4453bda0d18e729a451381f9d20470d56d44567",
+      "20": "b454b54687a2e72fb9e3bc450a909c327de59dd0cc4211c31a5657c3d4cf99da",
+      "21": "e2e2d22c00f42980b05f5293cf16705d29df358eae6917a592cf532a4c9141a8",
+      "22": "195adc6c9b2f66519755908f2124c457ea36b29f3da18b5de01850b7cf2366d1",
+      "23": "de789e2674ab525644e7f0b467c3b019b8624b4d62d8b132a5c840e10c5b568f",
+      "24": "16a930643e43940d02135a54426b69fb97789623f6bf5b2f73378099b8cc536f",
+      "25": "374b2b603fce6163ee81d7dea22ec0b6ad1be2d246b8f41434f9892516b7c720",
+      "26": "305aa00e3dca34655d6dd329196dff2945f5364ace7b46b006d8ccb093093845",
+      "27": "11b5a852a66ccd5c43899579ec50f436190e8e70bba1c84ed02c49584b36cb12",
+      "28": "06dddaa9f99173170cb216f22e936f0fb9e08b72195acca7626d46086a12a8e4",
+      "29": "d5cf7292839cdf53d8ebdfd952e020bdbf70be8111b95a452c5013f9cea768bb",
+      "30": "468304e501722a564edbccf0ae7f2dc85fd1514d9f073a6cd65128612c4c6cb6",
+      "31": "ceeb25f0bbb7a77142479bffe4ba80c47bfa432794671e1003711de5a315d66b"
+    },
+    "summary": {
+      "m0_mean": 4.9703,
+      "m0_pop_sd": 1.3542,
+      "m1_mean": 6.0891,
+      "m1_pop_sd": 1.2852,
+      "diff_mean": 1.1187,
+      "diff_pop_sd": 1.1955,
+      "r0": 0.8571,
+      "r1": 0.5968,
+      "r_delta": 0.9095,
+      "corr_m0_m1": 0.5908
+    },
+    "repeatability_check": {
+      "0": [
+        {
+          "run": 1,
+          "llm_m0": 4.65,
+          "llm_m1": 4.35
+        },
+        {
+          "run": 2,
+          "llm_m0": 4.8,
+          "llm_m1": 4.35
+        },
+        {
+          "run": 3,
+          "llm_m0": 4.85,
+          "llm_m1": 4.35
+        }
+      ],
+      "11": [
+        {
+          "run": 1,
+          "llm_m0": 3.65,
+          "llm_m1": 5.1
+        },
+        {
+          "run": 2,
+          "llm_m0": 3.65,
+          "llm_m1": 5.2
+        },
+        {
+          "run": 3,
+          "llm_m0": 3.85,
+          "llm_m1": 5.2
+        }
+      ],
+      "20": [
+        {
+          "run": 1,
+          "llm_m0": 7.2,
+          "llm_m1": 7.65
+        },
+        {
+          "run": 2,
+          "llm_m0": 7.2,
+          "llm_m1": 7.55
+        },
+        {
+          "run": 3,
+          "llm_m0": 6.85,
+          "llm_m1": 7.2
+        }
+      ],
+      "31": [
+        {
+          "run": 1,
+          "llm_m0": 4.25,
+          "llm_m1": 8.5
+        },
+        {
+          "run": 2,
+          "llm_m0": 4.5,
+          "llm_m1": 8.25
+        },
+        {
+          "run": 3,
+          "llm_m0": 4.5,
+          "llm_m1": 8.25
+        }
+      ]
+    }
+  }
+}
