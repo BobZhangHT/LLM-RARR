@@ -21,6 +21,7 @@ from scipy.optimize import brentq
 from scipy.stats import t
 
 from llm_rarr import (
+    _patterns,
     FIELDS,
     METHODS,
     SCENARIOS,
@@ -59,7 +60,9 @@ N, n = CFG["sample_size"], CFG["batch_size"]
 if not 6 <= n <= 14 or n % 2:
     raise ValueError("Use even batch_size from 6 through 14. Exact RARR uses 2**batch_size rows.")
 if N % n or N < 2 * n:
-    raise ValueError("sample_size must be a multiple of batch_size and include at least two batches.")
+    raise ValueError(
+        "sample_size must be a multiple of batch_size and include at least two batches."
+    )
 K = N // n
 if not (0 <= CFG["rarr_power"] <= 1):
     raise ValueError("rarr_power must be in [0,1].")
@@ -199,9 +202,9 @@ def primary_summary(df, out):
             }.items():
                 avg, se = delta.mean(), delta.sem()
                 contrasts.append([sc, m, metric, avg, se, avg - 1.96 * se, avg + 1.96 * se])
-    pd.DataFrame(contrasts, columns="scenario reference metric difference mcse lo hi".split()).to_csv(
-        out / "paired.csv", index=False
-    )
+    pd.DataFrame(
+        contrasts, columns="scenario reference metric difference mcse lo hi".split()
+    ).to_csv(out / "paired.csv", index=False)
     summary = pd.DataFrame(rows)
     summary.to_csv(out / "summary.csv", index=False)
     print(
@@ -254,7 +257,9 @@ def forecasts(frame, key, file):
     if set(frame[key]) != set(scores[key]):
         raise ValueError(file)
     raw = (
-        frame[[key]].merge(scores, on=key, validate="one_to_one")[["llm_m0", "llm_m1"]].to_numpy(float)
+        frame[[key]]
+        .merge(scores, on=key, validate="one_to_one")[["llm_m0", "llm_m1"]]
+        .to_numpy(float)
     )
     if not np.isfinite(raw).all() or (raw.std(0) == 0).any():
         raise ValueError(file)
@@ -373,7 +378,18 @@ def diagnostic(q, g, post, rng, w, tries, batch):
     return batch, active.sum(), ratio, tries
 
 
-def trial(pop, sc, rep, name, n, cd_alloc, detail=False, replay_log=None):
+def trial(
+    pop,
+    sc,
+    rep,
+    name,
+    n,
+    cd_alloc,
+    detail=False,
+    replay_log=None,
+    trajectory=False,
+    sensitivity=False,
+):
     """Run one trial. Return a summary row, tail probabilities and optional batch losses.
     G adjusts the outcome for every method. Z may differ only for allocation ablations.
     """
@@ -383,7 +399,13 @@ def trial(pop, sc, rep, name, n, cd_alloc, detail=False, replay_log=None):
     pot = mu[ids] + sample.normal(size=(N, 2)) * sigma
     if sc == "trend":
         pot += (0.2 * (np.arange(N) // n))[:, None]
-    rng = np.random.default_rng([seed, rep, STREAMS.get(name, STREAMS[LLM])])
+    rng = np.random.default_rng(
+        [
+            seed,
+            rep,
+            STREAMS["RARR"] if sensitivity and name != LLM else STREAMS.get(name, STREAMS[LLM]),
+        ]
+    )
     Z = {"no_llm": G[:, :2], "actg_cont_cd4": cd_alloc}.get(name, G)
     w, y, psi = np.empty(N, int), np.empty(N), np.empty(N)
     w[:n] = balanced_randomization(n, np.random.default_rng([seed, rep, 999]))
@@ -400,10 +422,20 @@ def trial(pop, sc, rep, name, n, cd_alloc, detail=False, replay_log=None):
             pred = G[cur] @ np.array(post[0]).T
             if name == "CR":
                 w[sl] = balanced_randomization(n, rng)
-            elif name == "RARR":
-                cand = rarr_candidate_probabilities(X, hist, wh, yh, cur, rng, CFG["rarr_power"])
-                w[sl], q, p0 = rarr_select_batch(cand, hist, wh, cur, s, rng, CFG["rarr_budget"])
-                tail.append(np.minimum(q, p0))
+            elif name == "RARR" or (sensitivity and name in CONFIG):
+                lower, budget = CONFIG[name] if sensitivity else (0.1, CFG["rarr_budget"])
+                if name == "rarr_matched_info":
+                    cand = matched_candidate(G, hist, wh, yh, cur, rng)
+                    w[sl], q, p0 = matched_select(
+                        np.clip(cand, lower, 2 / 3), hist, wh, cur, rng, budget
+                    )
+                else:
+                    cand = rarr_candidate_probabilities(
+                        X, hist, wh, yh, cur, rng, CFG["rarr_power"]
+                    )
+                    if lower > 0.1:
+                        cand = np.clip(cand, lower, 2 / 3)
+                    w[sl], q, p0 = rarr_select_batch(cand, hist, wh, cur, s, rng, budget)
             else:
                 g = Z[cur]
                 if Z is not G:
@@ -427,6 +459,8 @@ def trial(pop, sc, rep, name, n, cd_alloc, detail=False, replay_log=None):
                     # Full-batch quadratic via two low-dimensional products.
                     u, v = ((w[sl] - q) / q) @ g, ((w[sl] - q) / p0) @ g
                     quad.append(u @ post[1][1] @ u + v @ post[1][0] @ v)
+        if trajectory or (j and (name == "RARR" or sensitivity)):
+            tail.append(np.minimum(q, p0))
         # Reveal only assigned outcomes. Use separately summed probabilities for RARR.
         z = w[sl]
         y[sl] = pot[np.arange(j, j + n), z]
@@ -457,6 +491,8 @@ def trial(pop, sc, rep, name, n, cd_alloc, detail=False, replay_log=None):
         (loss > 0).sum(),
         np.mean(counts) if counts else None,
     )
+    if trajectory:
+        return trajectory_values(loss, np.concatenate(tail), psi, tau, name)
     extra = [*(batches[1:5] - tau) ** 2, *quad] if detail else None
     return row, tail, extra
 
@@ -476,12 +512,12 @@ def app_block(bounds):
     return rows, diag
 
 
-def diagnostics(records):
+def diagnostics(records, count):
     """Average quadratic ratios over eligible active sets and count positive traces."""
     df = pd.DataFrame(records, columns=["batch", "active", "ratio", "tries"])
     rows = []
     for k, g in [*df.groupby("batch"), ("overall", df)]:
-        if len(g) != (7600 if k == "overall" else 400):
+        if len(g) != (count * (K - 1) if k == "overall" else count):
             raise ValueError("Incomplete diagnostics")
         eligible = g.ratio[g.active >= 2].dropna()
         rows.append(
@@ -498,9 +534,7 @@ def diagnostics(records):
                 mean_tries=g.tries.mean(),
             )
         )
-    out = pd.DataFrame(rows)
-    out.to_csv(APP / "batch_rr_diagnostics.csv", index=False)
-    return out
+    return pd.DataFrame(rows)
 
 
 def app_summary(df, prefix):
@@ -520,12 +554,14 @@ def app_summary(df, prefix):
             if not g.index.equals(pd.RangeIndex(first, first + R)):
                 raise ValueError("Incomplete pairs")
             e, u = g.est - g.tau, g.std_est - g.tau
+            # Linearized RMS values retain paired covariance for delta-method MCSE.
+            rms = np.sqrt(np.mean(g.se**2))
             values = dict(
                 bias=e,
                 std_bias=u,
                 mse_aipw=e**2,
                 mse_standardized=u**2,
-                modse=g.se,
+                modse=rms + (g.se**2 - rms**2) / (2 * rms),
                 coverage=(abs(e) <= crit * g.se).astype(float),
                 rejection=(abs(g.est) > crit * g.se).astype(float),
                 regret=g.regret,
@@ -535,9 +571,7 @@ def app_summary(df, prefix):
             row = dict(scenario=sc, method=name, R=R, tau=g.tau.iloc[0], max_abs_err=abs(e).max())
             for key, v in dict(values, tries=g.tries).items():
                 row[key], row[key + "_mcse"] = v.mean(), v.sem()
-            # modse is mean(SE). RMS SE estimates sqrt(E[SE^2]), which equals
-            # SD(tau_hat) when SE^2 is unbiased for Var(tau_hat).
-            row["rms_se"] = np.sqrt(np.mean(g.se**2))
+            row["modse"] = rms
             for key in ("aipw", "standardized"):
                 mse = "mse_" + key
                 row["r" + mse] = np.sqrt(row[mse])
@@ -556,6 +590,7 @@ def app_summary(df, prefix):
                 avg, se = d.mean(), d.sem()
                 pairs.append([sc, ref, key, avg, se, avg - 1.96 * se, avg + 1.96 * se])
     summary = pd.DataFrame(rows)
+    summary["modse_definition"] = "rms"
     paired = pd.DataFrame(pairs, columns="scenario reference metric difference mcse lo hi".split())
     summary.to_csv(APP / f"{prefix}_summary.csv", index=False)
     paired.to_csv(APP / f"{prefix}_paired.csv", index=False)
@@ -577,7 +612,7 @@ def application(workers):
     app_summary(df[df.scenario != ACTG], "live_coaching")
     app_summary(df[df.scenario == ACTG], ACTG)
     (APP / "actg175_metadata.json").write_text(json.dumps(meta, indent=2, allow_nan=False) + "\n")
-    diagnostics(diag)
+    atomic_csv(APP / "batch_rr_diagnostics.csv", diagnostics(diag, 400))
 
 
 # Mechanism ablations, neutral forecasts, post-selection tails and stress regimes.
@@ -675,7 +710,9 @@ def simulate(workers):
                 tails.setdefault(key, []).append(v)
             if i % 10 == 0:
                 print(i * 25, flush=True)
-    pd.DataFrame(rows, columns=["part", "K", *FIELDS]).to_csv(DIAG / "replications.csv", index=False)
+    pd.DataFrame(rows, columns=["part", "K", *FIELDS]).to_csv(
+        DIAG / "replications.csv", index=False
+    )
     cols = [f"mse{k}" for k in range(2, 6)] + [f"quad{k}" for k in range(2, 21)]
     pd.DataFrame(early, columns=["scenario", "method", "rep", *cols]).to_csv(
         DIAG / "batches.csv", index=False
@@ -705,12 +742,14 @@ def summarize(df):
             assert np.isfinite(g[["est", "std_est", "se", "tau", "regret", "nia"]]).all().all()
             e, u = g.est - g.tau, g.std_est - g.tau
             width = t.ppf(0.975, N // n - 1) * g.se
+            # Linearized RMS values retain paired covariance for delta-method MCSE.
+            rms = np.sqrt(np.mean(g.se**2))
             values = dict(
                 bias=e,
                 std_bias=u,
                 mse_aipw=e**2,
                 mse_standardized=u**2,
-                modse=g.se,
+                modse=rms + (g.se**2 - rms**2) / (2 * rms),
                 coverage=(abs(e) <= width).astype(float),
                 rejection=(abs(g.est) > width).astype(float),
                 regret=g.regret,
@@ -740,9 +779,7 @@ def summarize(df):
             row["max_abs_err_boot_mcse"] = np.sqrt(weights @ (ordered - weights @ ordered) ** 2)
             for key, v in values.items():
                 row[key], row[key + "_mcse"] = v.mean(), v.sem()
-            # modse is mean(SE). RMS SE estimates sqrt(E[SE^2]), which equals
-            # SD(tau_hat) when SE^2 is unbiased for Var(tau_hat).
-            row["rms_se"] = np.sqrt(np.mean(g.se**2))
+            row["modse"] = rms
             for key in ("mse_aipw", "mse_standardized"):
                 row["r" + key] = np.sqrt(row[key])
                 row["r" + key + "_mcse"] = row[key + "_mcse"] / (2 * row["r" + key])
@@ -813,6 +850,8 @@ def forensics(df, summary):
         expected = saved[saved.method == "RARR"].iloc[0]
         replay = summary[summary.part == "D4"].iloc[0]
         for key in saved.columns[2:]:
+            if key == "modse_definition":
+                continue
             np.testing.assert_allclose(replay[key], expected[key], rtol=1e-11, atol=1e-13)
     rows = []
     with np.load(DIAG / "tails.npz") as tails:
@@ -823,9 +862,9 @@ def forensics(df, summary):
             start = 91000 if actg else FIRST
             np.testing.assert_array_equal(g.rep, np.arange(start, start + R))
             if not actg:
-                sim = df[(df.part == "D2") & (df.method == "RARR") & (df.scenario == sc)].sort_values(
-                    "rep"
-                )
+                sim = df[
+                    (df.part == "D2") & (df.method == "RARR") & (df.scenario == sc)
+                ].sort_values("rep")
                 np.testing.assert_array_equal(g[["nia", "regret"]], sim[["nia", "regret"]])
             sq = (g.est - g.tau) ** 2
             q = tails[sc]
@@ -884,8 +923,297 @@ def report():
     (DIAG / "metadata.json").write_text(json.dumps(metadata, indent=2))
 
 
+OUT = ROOT / "runs/smmr_checks"
+BATCH = np.arange(1, K + 1)
+KEY = ["scenario", "method"]
+TRAJ_SCENARIOS = ("aligned", "shifted", "weak")
+NULLS = {"H0": "Primary", "neutral_H0": "Neutral", "het_H0": "Heterogeneous"}
+SC = {"aligned": "Aligned", "weak": "No text signal"}
+CRIT = t.ppf(0.975, K - 1)
+
+
+def initialize_null():
+    global null_populations
+    jobs, _, _ = setup()
+    null_populations = {
+        ("neutral_H0" if part == "D2" else sc): pop
+        for part, sc, pop, _, _ in jobs
+        if (part, sc) in [("D1", "H0"), ("D2", "H0"), ("D5", "het_H0")]
+    }
+
+
+def null_block(bounds):
+    return [
+        trial(null_populations[sc], sc, rep, method, n, None)[0]
+        for rep in range(*bounds)
+        for sc in NULLS
+        for method in ("CR", LLM)
+    ]
+
+
+# Identifiers below are configurations, all RARR variants share stream 711.
+CONFIG = {
+    "RARR": (0.1, 48),
+    "rarr_corridor": (1 / 3, 48),
+    "rarr_B8": (0.1, 8),
+    "rarr_corridor_B8": (1 / 3, 8),
+    "rarr_matched_info": (1 / 3, 48),
+}
+
+
+def matched_candidate(X, ids, w, y, current, rng):
+    """Previous comparator with 128 conjugate posterior draws per arm."""
+    power = CFG["rarr_power"]
+    if power == 0:
+        return np.full(n, 0.5)
+    out = []
+    for arm in (0, 1):
+        Z, yy = X[ids[w == arm]], y[w == arm]
+        precision = Z.T @ Z + np.diag([0.01, 2.0, 2.0, 2.0])
+        V = np.linalg.inv(precision)
+        beta = V @ (Z.T @ yy)
+        alpha = 2.0 + len(yy) / 2
+        rate = 5.0 + 0.5 * (yy @ yy - beta @ precision @ beta)
+        sig2 = rate / rng.gamma(alpha, 1.0, size=128)
+        draws = beta + np.sqrt(sig2[:, None]) * (
+            rng.standard_normal((128, len(beta))) @ np.linalg.cholesky(V).T
+        )
+        out.append(draws @ X[current].T)
+    p = ((out[1] > out[0]).sum(0) + 0.5) / 129
+    return np.clip(p**power / (p**power + (1 - p) ** power), 0.1, 0.9)
+
+
+def matched_select(q, ids, w, current, rng, B):
+    """Best-of-B selection with the pooled multivariate Mahalanobis score."""
+    ARR = _patterns(n)
+    # Pool only enrolled covariates through this batch. G is standardized.
+    hist, batch = G[ids, 1:], G[current, 1:]
+    cov = np.cov(np.vstack((hist, batch)), rowvar=False)
+    nt = (w.sum() + ARR.sum(1))[:, None]
+    total = hist.sum(0) + batch.sum(0)
+    st = w @ hist + ARR @ batch
+    delta = st / nt - (total - st) / (len(ids) + n - nt)
+    score = np.round(((delta @ np.linalg.pinv(cov, hermitian=True)) * delta).sum(1), 13)
+    base = np.exp(ARR @ np.log(q) + (1 - ARR) @ np.log1p(-q))
+    base /= base.sum()
+    order = np.argsort(score, kind="stable")
+    sortedbase = base[order]
+    starts = np.r_[0, np.flatnonzero(np.diff(score[order])) + 1]
+    sizes = np.diff(np.r_[starts, len(ARR)])
+    group = np.add.reduceat(sortedbase, starts)
+    surv = np.cumsum(group[::-1])[::-1]
+    ratio = np.divide(group, surv, out=np.zeros_like(group), where=surv > 0)
+    # P(min score = t) = P(score >= t)^B - P(score > t)^B.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mass = surv**B * (-np.expm1(B * np.log1p(-np.minimum(ratio, 1.0))))
+    sel = np.repeat(mass / group, sizes) * sortedbase
+    sel /= sel.sum()
+    p1 = sel @ ARR[order]
+    draw = ARR[order[rng.choice(len(ARR), p=sel)]]
+    return draw, p1, sel @ (1 - ARR[order])
+
+
+def sensitivity_block(bounds):
+    rows, batches = [], []
+    for rep in range(*bounds):
+        for sc in SC:
+            pop = (CFG["seed"], TRUTH[sc], SIGMA, s, X, G)
+            for key in (*CONFIG, LLM):
+                log = batches if sc == "aligned" and key == LLM else None
+                row, tail, _ = trial(pop, sc, rep, key, n, None, replay_log=log, sensitivity=True)
+                prob = np.concatenate(tail)
+                rows.append((*row, *(100 * np.mean(prob < x) for x in (0.1, 0.01, 1 / 3))))
+    return rows, batches
+
+
+def smmr(workers, null_reps):
+    OUT.mkdir(parents=True, exist_ok=True)
+
+    def blocks(first, count):
+        return [(i, min(i + 10, first + count)) for i in range(first, first + count, 10)]
+
+    with ProcessPoolExecutor(workers, initializer=initialize_null) as pool:
+        data = [row for group in pool.map(null_block, blocks(84000, null_reps)) for row in group]
+    atomic_csv(OUT / "null12k_replications.csv", pd.DataFrame(data, columns=FIELDS))
+    smmr_summary(True, null_reps)
+    rows, batches = [], []
+    with ProcessPoolExecutor(workers) as pool:
+        for group, records in pool.map(sensitivity_block, blocks(FIRST, R)):
+            rows.extend(group)
+            batches.extend(records)
+    df = pd.DataFrame(rows, columns=FIELDS + ["pct_lt_0p1", "pct_lt_0p01", "pct_lt_third"])
+    atomic_csv(OUT / "rarr_sens_replications.csv", df)
+    atomic_csv(OUT / "batch_rr_3000.csv", diagnostics(batches, R))
+
+    smmr_summary(False, R)
+    for kind in ("replications", "summary"):
+        (OUT / f"rarr_sensitivity_{kind}.csv").write_bytes(
+            (OUT / f"rarr_sens_{kind}.csv").read_bytes()
+        )
+
+
+def primary_reference():
+    path = PRIMARY / "replications.csv"
+    if path.exists():
+        ref = pd.read_csv(path, float_precision="round_trip")
+        return ref[ref.rep.between(FIRST, FIRST + R - 1)]
+    return None
+
+
+def smmr_summary(null, count):
+    stem = "null12k" if null else "rarr_sens"
+    df = pd.read_csv(OUT / f"{stem}_replications.csv", float_precision="round_trip")
+    scenarios, methods, first = (NULLS, ("CR", LLM), 84000) if null else (SC, (*CONFIG, LLM), FIRST)
+    if len(df) != len(scenarios) * len(methods) * count:
+        raise ValueError("Unexpected replication count")
+    base = None if null else primary_reference()
+    rows, pairs = [], []
+    for sc in scenarios:
+        for m in methods:
+            g = df[(df.scenario == sc) & (df.method == m)].set_index("rep").sort_index()
+            if not g.index.equals(pd.RangeIndex(first, first + count)):
+                raise ValueError((sc, m, "incomplete or duplicate pairs"))
+            if not (g.se > 0).all() or not np.isfinite(g[FIELDS[3:-1]]).all().all():
+                raise ValueError("Invalid trial")
+            e = g.est - g.tau
+            reject = (g.est.abs() > CRIT * g.se).astype(float)
+            v = dict(
+                scenario=sc,
+                method=m,
+                R=count,
+                bias=e.mean(),
+                rmse_aipw=np.sqrt((e**2).mean()),
+                empse=e.std(ddof=1),
+                modse=np.sqrt(np.mean(g.se**2)),
+                coverage=(abs(e) <= CRIT * g.se).mean(),
+                rejection=reject.mean(),
+                rejection_mcse=reject.sem(),
+            )
+            rows.append(v)
+            if null:
+                assert (g.tau == 0).all()
+                v.update(
+                    p95_abs_t=(abs(e) / g.se).quantile(0.95),
+                    var_ratio=(g.se**2).mean() / g.est.var(ddof=1),
+                )
+                if m == "CR":
+                    cr = reject
+                else:
+                    d = difference(100 * (reject - cr))
+                    pairs.append(
+                        dict(
+                            scenario=sc,
+                            method=m,
+                            reference="CR",
+                            metric="rejection",
+                            units="pp",
+                            R=count,
+                            **d,
+                        )
+                    )
+            else:
+                if base is not None and m in ("RARR", LLM):
+                    ref = (
+                        base[(base.scenario == sc) & (base.method == m)]
+                        .set_index("rep")
+                        .sort_index()
+                    )
+                    pd.testing.assert_frame_equal(
+                        g[ref.columns], ref, check_exact=False, rtol=0, atol=5e-14
+                    )
+                v.update(
+                    p95_abs_err=abs(e).quantile(0.95),
+                    max_abs_err=abs(e).max(),
+                    rmse_standardized=np.sqrt(((g.std_est - g.tau) ** 2).mean()),
+                    regret=g.regret.mean(),
+                    nia=g.nia.mean(),
+                )
+                for k in ("pct_lt_0p1", "pct_lt_0p01", "pct_lt_third"):
+                    v[k] = g[k].mean()
+    atomic_csv(OUT / f"{stem}_summary.csv", pd.DataFrame(rows))
+    if null:
+        atomic_csv(OUT / "null12k_paired.csv", pd.DataFrame(pairs))
+
+
+def trajectory_values(loss, low, scores, tau, name):
+    if name == LLM and low.min() < 1 / 3:
+        raise ValueError("Target outside the LLM-RARR corridor")
+    regret = [loss[:i].mean() for i in BATCH * n]
+    estimates = [scores[:i].mean() for i in BATCH * n]
+    loss, low = loss.reshape(K, n), low.reshape(K, n)
+    return np.array(
+        [
+            regret,
+            100 * (loss == 0).mean(1),
+            (loss > 0).sum(1).cumsum(),
+            estimates - tau,
+            (low < 0.10).sum(1),
+            (low < 0.01).sum(1),
+            estimates,
+        ]
+    )
+
+
+def paired_trajectory(rep):
+    return np.array(
+        [
+            trial((CFG["seed"], TRUTH[sc], SIGMA, s, X, G), sc, rep, m, n, None, trajectory=True)
+            for sc in TRAJ_SCENARIOS
+            for m in METHODS
+        ]
+    )
+
+
+def trajectories(workers):
+    for sc in TRAJ_SCENARIOS:
+        if np.any(TRUTH[sc][:, 0] == TRUTH[sc][:, 1]):
+            raise ValueError(f"Tied potential means in {sc}")
+    REPS = range(FIRST, FIRST + R)
+    raw = primary_reference()
+    if raw is not None:
+        raw = raw.set_index(KEY + ["rep"], verify_integrity=True)
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        results = np.stack(list(pool.map(paired_trajectory, REPS, chunksize=10)))
+    if not np.isfinite(results).all():
+        raise ValueError("Nonfinite trajectory")
+    tables = []
+    for i, (sc, m) in enumerate((s, m) for s in TRAJ_SCENARIOS for m in METHODS):
+        reg, opt, nia, err, c10, c01, est = results[:, i].transpose(1, 0, 2)
+        if raw is not None:
+            saved = raw.loc[[(sc, m, r) for r in REPS], ["regret", "nia", "est"]]
+            np.testing.assert_allclose(
+                np.c_[reg[:, -1], nia[:, -1], est[:, -1]], saved.to_numpy(), atol=1e-10, rtol=0
+            )
+        med, p95 = np.quantile(abs(err), [0.5, 0.95], axis=0)
+        tables.append(
+            pd.DataFrame(
+                dict(
+                    scenario=sc,
+                    method=m,
+                    batch=BATCH,
+                    N=n * BATCH,
+                    R=R,
+                    cum_regret=reg.mean(0),
+                    cum_regret_mcse=reg.std(0, ddof=1) / np.sqrt(R),
+                    batch_opt_rate=opt.mean(0),
+                    batch_opt_rate_mcse=opt.std(0, ddof=1) / np.sqrt(R),
+                    cum_nia=nia.mean(0),
+                    cum_aipw_rmse=np.sqrt((err**2).mean(0)),
+                    cum_aipw_med_err=med,
+                    cum_aipw_p95_err=p95,
+                    batch_collapse_010=100 * c10.sum(0) / (R * n),
+                    batch_collapse_001=100 * c01.sum(0) / (R * n),
+                )
+            )
+        )
+    df = pd.concat(tables, ignore_index=True)
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    atomic_csv(OUT / "batch_trajectories.csv", df)
+
+
 def main():
-    global R
+    global R, PRIMARY, DIAG, APP, RESULTS, OUT
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     modes = dict(
@@ -899,9 +1227,26 @@ def main():
         mode.add_argument("--" + name, action="store_true", help=description)
     parser.add_argument("--reps", type=int, default=R)
     parser.add_argument("--workers", type=int, default=CFG["workers"])
+    mode.add_argument("--study", choices=(*modes, "smmr", "trajectories"))
+    parser.add_argument("--null12k-reps", type=int, default=12000)
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=ROOT,
+        help="Base for results/, runs/ and paper/generated/",
+    )
     args = parser.parse_args()
+    if args.study:
+        setattr(args, args.study, True)
+    root = args.output_dir.resolve()
+    RESULTS = root / "results"
+    PRIMARY, DIAG, APP = (RESULTS / k for k in ("primary", "diagnostics", "application"))
+    OUT = root / "runs/smmr_checks"
+    extra = args.study in ("smmr", "trajectories") or args.all
+    if extra and (CFG["rarr_power"], CFG["rarr_budget"]) != (0.5, 48):
+        parser.error("Published replays require RARR power 0.5 and budget 48")
     R = 5 if args.quick else args.reps
-    if (args.all or args.application or args.diagnostics) and (N, n, FIRST, CFG["seed"]) != (
+    if (extra or args.application or args.diagnostics) and (N, n, FIRST, CFG["seed"]) != (
         200,
         10,
         81000,
@@ -910,7 +1255,7 @@ def main():
         parser.error(
             "Application and diagnostic replays require the published sample size, batch size and seeds"
         )
-    if R < 2 or args.workers < 1:
+    if R < 2 or args.null12k_reps < 2 or args.workers < 1:
         parser.error("Use at least two replications and one worker")
     if args.all:
         verify()
@@ -921,10 +1266,14 @@ def main():
     if args.diagnostics or args.all:
         simulate(args.workers)
         report()
+    if args.all or args.study == "smmr":
+        smmr(args.workers, args.null12k_reps)
+    if args.all or args.study == "trajectories":
+        trajectories(args.workers)
     if args.all:
         from build_paper_assets import main as render
 
-        render()
+        render(root)
 
 
 if __name__ == "__main__":

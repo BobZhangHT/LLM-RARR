@@ -24,8 +24,8 @@ This repository distributes **clean executable code and minimal offline inputs o
 ```text
 .
 ├── llm_rarr.py              # Core reusable LLMRARRDesign API, CR/RARR comparators & --verify self-check
-├── run_studies.py           # Unified offline runner: primary ADEMP sims, ablations/stress checks & applications
-├── build_paper_assets.py    # Generates all summary tables, macros & 4 publication figures locally from results/
+├── run_studies.py           # Unified offline runner: primary ADEMP sims, ablations/stress, SMMR checks, trajectories & apps
+├── build_paper_assets.py    # Generates all LaTeX tables, numeric macros & 6 publication figures locally from results/
 ├── config.json              # Primary simulation parameters (N=200, K=20, n=10, R=3000)
 ├── requirements.txt         # Minimal Python dependencies (numpy, pandas, scipy, matplotlib)
 ├── inputs/                  # Minimal offline inputs (synthetic profiles, locked live LLM scores, ACTG 175 data)
@@ -148,20 +148,26 @@ python run_studies.py --quick --workers 1
 All studies run **100% offline** using the locked pre-enrollment inputs in `inputs/` and save local CSV summaries under `results/` and publication figures/tables under `paper/generated/`:
 
 ```bash
-# 1. Primary 4-regime ADEMP benchmark (Tables 1–2, Figures 2–3)
+# 1. Primary 4-regime ADEMP benchmark (Tables 1–2, Figure 2)
 python run_studies.py --primary --reps 3000 --workers 4
 
-# 2. Clinical-guidance live-LLM sensitivity, 400-trial balance replay & ACTG 175 plasmode (Table 5, Figure 5)
-python run_studies.py --application --reps 3000 --workers 4
+# 2. Sequential batch trajectories k = 1..20 (Figure 3)
+python run_studies.py --study trajectories --reps 3000 --workers 4
 
-# 3. Mechanism ablations, RARR tail forensics, neutral 1-patient live-LLM & stress checks (Tables 3–4, Figure 4)
+# 3. Mechanism ablations, RARR tail forensics, neutral 1-patient live-LLM & stress checks (Table 3, Figure 4, Web Table S2, Web Figure S2)
 python run_studies.py --diagnostics --reps 3000 --workers 4
 
-# 4. Generate all LaTeX tables, numeric macros & all 4 publication figures locally
+# 4. Clinical-guidance live-LLM sensitivity & ACTG 175 plasmode (Table 4, Figure 5)
+python run_studies.py --application --reps 3000 --workers 4
+
+# 5. Independent 12,000-trial null verification, RARR parameter sensitivity & full 3,000-trial batch discrepancy (Web Tables S3–S4, Web Figure S1)
+python run_studies.py --study smmr --reps 3000 --null12k-reps 12000 --workers 4
+
+# 6. Generate all LaTeX tables, numeric macros & all 6 publication figures locally
 python build_paper_assets.py
 
 # Or run the entire pipeline (verify + all studies + all tables & figures) in one command:
-python run_studies.py --all --reps 3000 --workers 4
+python run_studies.py --study all --reps 3000 --null12k-reps 12000 --workers 4
 ```
 
 ---
